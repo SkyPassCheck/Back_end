@@ -1,93 +1,82 @@
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
-
 -- USER
-CREATE TABLE IF NOT EXISTS USER (
+CREATE TABLE IF NOT EXISTS "USER" (
     id               TEXT PRIMARY KEY,
-    firstName        TEXT NOT NULL,
+    "firstName"      TEXT NOT NULL,
     email            TEXT NOT NULL UNIQUE,
-    phoneNumber      TEXT,
-    passwordHash     TEXT,
-    googleAccountId  TEXT,
-    createdAt        DATETIME DEFAULT CURRENT_TIMESTAMP
+    "phoneNumber"    TEXT,
+    "passwordHash"   TEXT,
+    "googleAccountId" TEXT,
+    "createdAt"      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- FLIGHT
 CREATE TABLE IF NOT EXISTS FLIGHT (
-    id                      TEXT PRIMARY KEY,
-    flightNumber            TEXT NOT NULL,
-    originAirportCode       TEXT NOT NULL,
-    destinationAirportCode  TEXT NOT NULL,
-    departureTime           DATETIME NOT NULL,
-    arrivalTime             DATETIME NOT NULL
+    id                       TEXT PRIMARY KEY,
+    "flightNumber"           TEXT NOT NULL,
+    "originAirportCode"      TEXT NOT NULL,
+    "destinationAirportCode" TEXT NOT NULL,
+    "departureTime"          TIMESTAMP NOT NULL,
+    "arrivalTime"            TIMESTAMP NOT NULL
 );
 
 -- SEAT
 CREATE TABLE IF NOT EXISTS SEAT (
-    id          TEXT PRIMARY KEY,
-    flightId    TEXT NOT NULL,
-    seatNumber  TEXT NOT NULL,
-    seatClass   TEXT NOT NULL,
-    FOREIGN KEY (flightId) REFERENCES FLIGHT(id)
+    id           TEXT PRIMARY KEY,
+    "flightId"   TEXT NOT NULL REFERENCES FLIGHT(id),
+    "seatNumber" TEXT NOT NULL,
+    "seatClass"  TEXT NOT NULL
 );
 
 -- BOOKING
 CREATE TABLE IF NOT EXISTS BOOKING (
-    id               TEXT PRIMARY KEY,
-    bookingReference TEXT NOT NULL UNIQUE,
-    userId           TEXT NOT NULL,
-    flightId         TEXT NOT NULL,
-    primaryLastName  TEXT NOT NULL,
-    checkInStatus    TEXT DEFAULT 'PENDING',
-    retrievedAt      DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (userId)   REFERENCES USER(id),
-    FOREIGN KEY (flightId) REFERENCES FLIGHT(id) --belong to 
+    id                 TEXT PRIMARY KEY,
+    "bookingReference" TEXT NOT NULL UNIQUE,
+    "userId"           TEXT NOT NULL REFERENCES "USER"(id),
+    "flightId"         TEXT NOT NULL REFERENCES FLIGHT(id),
+    "primaryLastName"  TEXT NOT NULL,
+    "checkInStatus"    TEXT DEFAULT 'PENDING',
+    "retrievedAt"      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- CHECKIN
 CREATE TABLE IF NOT EXISTS CHECKIN (
-    id                 TEXT PRIMARY KEY,
-    bookingId          TEXT NOT NULL,
-    firstName          TEXT NOT NULL,
-    lastName           TEXT NOT NULL,
-    passportNumber     TEXT NOT NULL,
-    passportExpiry     DATETIME NOT NULL,
-    nationality        TEXT NOT NULL,
-    dateOfBirth        DATETIME NOT NULL,
-    checkInTime        DATETIME DEFAULT CURRENT_TIMESTAMP,
-    seatId             TEXT,
-    isIdentityVerified INTEGER DEFAULT 0,
-    FOREIGN KEY (bookingId) REFERENCES BOOKING(id),
-    FOREIGN KEY (seatId)    REFERENCES SEAT(id)
+    id                   TEXT PRIMARY KEY,
+    "bookingId"          TEXT NOT NULL REFERENCES BOOKING(id),
+    "firstName"          TEXT NOT NULL,
+    "lastName"           TEXT NOT NULL,
+    "passportNumber"     TEXT NOT NULL,
+    "passportExpiry"     TIMESTAMP NOT NULL,
+    nationality          TEXT NOT NULL,
+    "dateOfBirth"        TIMESTAMP NOT NULL,
+    "checkInTime"        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    "seatId"             TEXT REFERENCES SEAT(id),
+    "isIdentityVerified" BOOLEAN DEFAULT FALSE
 );
 
 -- SPECIAL_REQUEST
 CREATE TABLE IF NOT EXISTS SPECIAL_REQUEST (
-    id                  TEXT PRIMARY KEY,
-    checkInId           TEXT NOT NULL,
-    dietaryPreferences  TEXT,
-    assistanceNeeds     TEXT,
-    hasInfant           INTEGER DEFAULT 0,
-    hasPet              INTEGER DEFAULT 0,
-    notes               TEXT,
-    FOREIGN KEY (checkInId) REFERENCES CHECKIN(id)
+    id                   TEXT PRIMARY KEY,
+    "checkInId"          TEXT NOT NULL REFERENCES CHECKIN(id),
+    "dietaryPreferences" TEXT,
+    "assistanceNeeds"    TEXT,
+    "hasInfant"          BOOLEAN DEFAULT FALSE,
+    "hasPet"             BOOLEAN DEFAULT FALSE,
+    notes                TEXT
 );
 
 -- BAGGAGE
 CREATE TABLE IF NOT EXISTS BAGGAGE (
-    id         TEXT PRIMARY KEY,
-    checkInId  TEXT NOT NULL,
-    type       TEXT NOT NULL,
-    quantity   INTEGER NOT NULL DEFAULT 1,
-    FOREIGN KEY (checkInId) REFERENCES CHECKIN(id)
+    id          TEXT PRIMARY KEY,
+    "checkInId" TEXT NOT NULL REFERENCES CHECKIN(id),
+    type        TEXT NOT NULL,
+    quantity    INTEGER NOT NULL DEFAULT 1
 );
 
 -- BOARDING_PASS
 CREATE TABLE IF NOT EXISTS BOARDING_PASS (
-    id            TEXT PRIMARY KEY,
-    checkInId     TEXT NOT NULL,
-    qrCodeToken   TEXT NOT NULL UNIQUE,
-    pdfLocalPath  TEXT,
-    issuedAt      DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (checkInId) REFERENCES CHECKIN(id)
+    id             TEXT PRIMARY KEY,
+    "checkInId"    TEXT NOT NULL REFERENCES CHECKIN(id),
+    "qrCodeToken"  TEXT NOT NULL UNIQUE,
+    "pdfLocalPath" TEXT,
+    "issuedAt"     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

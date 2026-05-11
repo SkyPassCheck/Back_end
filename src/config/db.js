@@ -1,18 +1,16 @@
-const Database = require('better-sqlite3')
-const path = require('path')
-const fs = require('fs')
+const { Pool } = require("pg");
+require("dotenv").config();
 
-const dbPath = path.join(__dirname, '../../database/airline.db')
-const schemaPath = path.join(__dirname, '../../database/schema.sql')
+const pool = new Pool({
+    host     : process.env.DB_HOST,
+    port     : process.env.DB_PORT,
+    database : process.env.DB_NAME,
+    user     : process.env.DB_USER,
+    password : process.env.DB_PASSWORD,
+});
 
-const db = new Database(dbPath)
+pool.connect()
+    .then(() => console.log("PostgreSQL connecté"))
+    .catch(err => console.error("Erreur connexion PostgreSQL:", err));
 
-db.pragma('journal_mode = WAL')
-db.pragma('foreign_keys = ON')
-
-const schema = fs.readFileSync(schemaPath, 'utf8')
-db.exec(schema)
-
-console.log('SQLite connecté et schema chargé')
-
-module.exports = db
+module.exports = pool;
