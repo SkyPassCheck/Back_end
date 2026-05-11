@@ -1,3 +1,26 @@
+### 1. Install dependencies
+```
+
+npm install pg dotenv
+```
+
+### 2. Create the database
+Open pgAdmin, create a database named `airline_db`, then open the Query Tool and run `schema.sql`.
+
+### 3. Configure environment
+Create a `.env` file at the root:
+```env
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=airline_db
+DB_USER=postgres
+DB_PASSWORD=yourpassword
+```
+
+### 4. Start the server
+```bash
+node server.js
+
 # Airline Check-In System - Backend API
 
 This is the backend server for the Airline Check-In Mobile Application. It provides a RESTful API built with Node.js and Express, using Prisma ORM to manage a PostgreSQL database.
