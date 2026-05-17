@@ -42,12 +42,12 @@ CREATE TABLE IF NOT EXISTS BOOKING (
 CREATE TABLE IF NOT EXISTS CHECKIN (
     id                   TEXT PRIMARY KEY,
     "bookingId"          TEXT NOT NULL REFERENCES BOOKING(id),
-    "firstName"          TEXT NOT NULL,
-    "lastName"           TEXT NOT NULL,
-    "passportNumber"     TEXT NOT NULL,
-    "passportExpiry"     TIMESTAMP NOT NULL,
-    nationality          TEXT NOT NULL,
-    "dateOfBirth"        TIMESTAMP NOT NULL,
+    "firstName"          TEXT,
+    "lastName"           TEXT,
+    "passportNumber"     TEXT,
+    "passportExpiry"     TIMESTAMP,
+    nationality          TEXT,
+    "dateOfBirth"        TIMESTAMP,
     "checkInTime"        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     "seatId"             TEXT REFERENCES SEAT(id),
     "isIdentityVerified" BOOLEAN DEFAULT FALSE
