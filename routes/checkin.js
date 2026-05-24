@@ -4,6 +4,31 @@ const db = require("../src/config/db");
 
 const router = express.Router();
 
+router.get("/booking/lookup", async (req, res, next) => {
+	try {
+		const { reference, lastName } = req.query;
+
+		if (!reference || !lastName) {
+			return res
+				.status(400)
+				.json({ message: "reference and lastName are required" });
+		}
+
+		const result = await db.query(
+			'SELECT b.id, b."bookingReference", b."flightId", b."primaryLastName", b."checkInStatus",\n        f."flightNumber", f."originAirportCode", f."destinationAirportCode",\n        f."departureTime", f."arrivalTime"\n       FROM BOOKING b\n       JOIN FLIGHT f ON f.id = b."flightId"\n       WHERE b."bookingReference" = $1 AND LOWER(b."primaryLastName") = LOWER($2)',
+			[reference, lastName]
+		);
+
+		if (result.rows.length === 0) {
+			return res.status(404).json({ message: "Booking not found" });
+		}
+
+		return res.status(200).json(result.rows[0]);
+	} catch (err) {
+		return next(err);
+	}
+});
+
 router.post("/checkin/start", async (req, res, next) => {
 	try {
 		const { bookingId } = req.body;
