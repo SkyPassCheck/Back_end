@@ -38,7 +38,7 @@ router.post("/register", async (req, res) => {
     const profileImage = `https://ui-avatars.com/api/?background=random&name=${encodeURIComponent(name)}&size=200`;
 
     await db.query(
-        `INSERT INTO "USER" (id, firstname, email, phonenumber, passwordhash, googleaccountid, profileimage)
+        `INSERT INTO "USER" (id, "firstName", email, "phoneNumber", "passwordHash", "googleAccountId", "profileImage")
          VALUES ($1, $2, $3, $4, $5, NULL, $6)`,
         [id, name, email, phoneNumber || null, passwordHash, profileImage]
     );
@@ -47,8 +47,10 @@ router.post("/register", async (req, res) => {
     const { accessToken, refreshToken } = generateTokens(id);
 
     res.status(201).json({
-        id, name, email,
-        phoneNumber  : phoneNumber || null,
+        id,
+        name,
+        email,
+        phoneNumber: phoneNumber || null,
         profileImage,
         accessToken,
         refreshToken
@@ -72,7 +74,7 @@ router.post("/login", async (req, res) => {
         return res.status(401).json({ message: "Email ou mot de passe incorrect" });
     }
 
-    const match = await bcrypt.compare(password, user.passwordhash);
+    const match = await bcrypt.compare(password, user.passwordHash);
     if (!match) {
         return res.status(401).json({ message: "Email ou mot de passe incorrect" });
     }
@@ -82,10 +84,10 @@ router.post("/login", async (req, res) => {
 
     res.status(200).json({
         id          : user.id,
-        name        : user.firstname,
+        name        : user.firstName,
         email       : user.email,
-        profileImage: user.profileimage,
-        createdAt   : user.createdat,
+        profileImage: user.profileImage,
+        createdAt   : user.createdAt,
         accessToken,
         refreshToken
     });
@@ -127,11 +129,11 @@ router.post("/auth/google", async (req, res) => {
             `https://ui-avatars.com/api/?background=random&name=${encodeURIComponent(name)}&size=200`;
 
         await db.query(
-            `INSERT INTO "USER" (id, firstname, email, googleaccountid, profileimage)
+            `INSERT INTO "USER" (id, "firstName", email, "googleAccountId", "profileImage")
              VALUES ($1, $2, $3, $4, $5)`,
             [id, name, email, googleId, profileImage]
         );
-        user = { id, firstname: name, email, googleaccountid: googleId, profileimage: profileImage };
+        user = { id, firstName: name, email, googleAccountId: googleId, profileImage: profileImage };
     }
 
     // ← generateTokens ICI, après récupération/création user
@@ -139,10 +141,10 @@ router.post("/auth/google", async (req, res) => {
 
     res.status(200).json({
         id          : user.id,
-        name        : user.firstname,
+        name        : user.firstName,
         email       : user.email,
-        profileImage: user.profileimage,
-        createdAt   : user.createdat,
+        profileImage: user.profileImage,
+        createdAt   : user.createdAt,
         accessToken,
         refreshToken
     });
@@ -164,16 +166,16 @@ router.patch("/users/:id", async (req, res) => {
     let index        = 1;
 
     if (name) {
-        updateFields.push(`firstname = $${index++}`);
+        updateFields.push(`"firstName" = $${index++}`);
         values.push(name);
     }
     if (password) {
         const passwordHash = await bcrypt.hash(password, 10);
-        updateFields.push(`passwordhash = $${index++}`);
+        updateFields.push(`"passwordHash" = $${index++}`);
         values.push(passwordHash);
     }
     if (profileImage) {
-        updateFields.push(`profileimage = $${index++}`);
+        updateFields.push(`"profileImage" = $${index++}`);
         values.push(profileImage);
     }
 
@@ -193,11 +195,11 @@ router.patch("/users/:id", async (req, res) => {
     const u = updated.rows[0];
 
     res.status(200).json({
-        id          : u.id,
-        name        : u.firstname,
-        email       : u.email,
-        profileImage: u.profileimage,
-        createdAt   : u.createdat
+           id          : u.id,
+           name        : u.firstName,
+           email       : u.email,
+           profileImage: u.profileImage,
+           createdAt   : u.createdAt
     });
 });
 
