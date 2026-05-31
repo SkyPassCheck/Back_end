@@ -4,6 +4,23 @@ const db = require("../src/config/db");
 
 const router = express.Router();
 
+const multer     = require("multer");
+const fs         = require("fs");
+const { execFile } = require("child_process");
+
+const upload = multer({
+    dest: "tmp/",
+    limits: { fileSize: 10 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        const allowed = ["image/jpeg", "image/png", "image/jpg"];
+        if (allowed.includes(file.mimetype)) {
+            cb(null, true);
+        } else {
+            cb(new Error("Only JPEG and PNG images are allowed"));
+        }
+    },
+});
+
 router.get("/booking/lookup", async (req, res, next) => {
 	try {
 		const { reference, lastName } = req.query;
@@ -144,6 +161,60 @@ router.post("/checkin/:id/passport", async (req, res, next) => {
 		return next(err);
 	}
 });
+
+router.post("/checkin/:id/passport/ocr",
+    upload.single("passport"),
+    async (req, res, next) => {
+        const filePath = req.file?.path;
+        try {
+            const checkInId = req.params.id;
+            if (!req.file) {
+                return res.status(400).json({ message: "Passport image is required" });
+            }
+            const checkInResult = await db.query(
+                "SELECT id FROM CHECKIN WHERE id = $1", [checkInId]
+            );
+            if (checkInResult.rows.length === 0) {
+                return res.status(404).json({ message: "Check-in not found" });
+            }
+            const parsed = await new Promise((resolve, reject) => {
+                execFile("python", ["mrz_reader.py", filePath], (err, stdout, stderr) => {
+                    if (err) return reject(err);
+                    try {
+                        resolve(JSON.parse(stdout));
+                    } catch (e) {
+                        reject(new Error("Failed to parse PassportEye output: " + stdout));
+                    }
+                });
+            });
+            console.log("[OCR] PassportEye result:", parsed);
+            if (parsed.error || !parsed.passportNumber) {
+                return res.status(422).json({
+                    message  : "Could not extract passport data. Please fill in manually.",
+                    extracted: null,
+                });
+            }
+            await db.query(
+                `UPDATE CHECKIN
+                 SET "firstName"          = $1,
+                     "lastName"           = $2,
+                     "passportNumber"     = $3,
+                     "passportExpiry"     = $4,
+                     nationality          = $5,
+                     "dateOfBirth"        = $6,
+                     "isIdentityVerified" = FALSE
+                 WHERE id = $7`,
+                [parsed.firstName, parsed.lastName, parsed.passportNumber,
+                 parsed.passportExpiry, parsed.nationality, parsed.dateOfBirth, checkInId]
+            );
+            return res.status(200).json({ checkInId, extracted: parsed });
+        } catch (err) {
+            return next(err);
+        } finally {
+            if (filePath && fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        }
+    }
+);
 
 router.post("/checkin/:id/passport/confirm", async (req, res, next) => {
 	try {
