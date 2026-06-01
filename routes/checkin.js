@@ -549,13 +549,3 @@ router.post("/checkin/:id/complete", async (req, res, next) => {
 });
 
 module.exports = router;
-
-
-// {
-//   "message": "Last name does not match booking"
-// }
-
-// If you try selecting seat BEFORE passport confirmation
-// {
-//   "message": "Passport verification required"
-// }

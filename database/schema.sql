@@ -1,13 +1,13 @@
 -- USER
 CREATE TABLE IF NOT EXISTS "USER" (
-    id               TEXT PRIMARY KEY,
-    firstName        TEXT NOT NULL,
-    email            TEXT NOT NULL UNIQUE,
-    phoneNumber      TEXT,
-    passwordHash     TEXT,
-    googleAccountId  TEXT,
-    profileImage     TEXT DEFAULT 'https://ui-avatars.com/api/?background=random&name=User',
-    createdAt        DATETIME DEFAULT CURRENT_TIMESTAMP
+    id                TEXT PRIMARY KEY,
+    "firstName"       TEXT NOT NULL,
+    email             TEXT NOT NULL UNIQUE,
+    "phoneNumber"     TEXT,
+    "passwordHash"    TEXT,
+    "googleAccountId" TEXT,
+    "profileImage"    TEXT DEFAULT 'https://ui-avatars.com/api/?background=random&name=User',
+    "createdAt"       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 -- FLIGHT
 CREATE TABLE IF NOT EXISTS FLIGHT (
