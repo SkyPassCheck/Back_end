@@ -13,7 +13,7 @@ INSERT INTO "USER" (
 	'Oussama',
 	'oussama@example.com',
 	'+212600000000',
-	NULL,
+	'$2b$10$xDVFs.8eroJRCAEXze.TTO5V5.Qto1s/aP6tMheuc7xE18ak/gTze',
 	NULL
 ) ON CONFLICT (id) DO NOTHING;
 
@@ -62,9 +62,14 @@ INSERT INTO BOOKING (
 -- CHECKIN, BAGGAGE, SPECIAL_REQUEST, BOARDING_PASS (minimum 3 boarding passes)
 
 INSERT INTO "USER" (id, "firstName", email, "phoneNumber", "passwordHash", "googleAccountId") VALUES
-	('user-nadia-002', 'Nadia', 'nadia@example.com', '+212611111111', NULL, NULL),
-	('user-omar-003', 'Omar', 'omar@example.com', '+212622222222', NULL, NULL)
+	('user-nadia-002', 'Nadia', 'nadia@example.com', '+212611111111', '$2b$10$xDVFs.8eroJRCAEXze.TTO5V5.Qto1s/aP6tMheuc7xE18ak/gTze', NULL),
+	('user-omar-003', 'Omar', 'omar@example.com', '+212622222222', '$2b$10$xDVFs.8eroJRCAEXze.TTO5V5.Qto1s/aP6tMheuc7xE18ak/gTze', NULL)
 ON CONFLICT (id) DO NOTHING;
+
+-- Ensure seeded users have a login password ('test') even on already-seeded DBs
+UPDATE "USER"
+SET "passwordHash" = '$2b$10$xDVFs.8eroJRCAEXze.TTO5V5.Qto1s/aP6tMheuc7xE18ak/gTze'
+WHERE id IN ('user-oussama-001', 'user-nadia-002', 'user-omar-003');
 
 INSERT INTO FLIGHT (id, "flightNumber", "originAirportCode", "destinationAirportCode", "departureTime", "arrivalTime") VALUES
 	('flight-002', 'AT2201', 'RBA', 'MAD', CURRENT_TIMESTAMP + INTERVAL '8 hours', CURRENT_TIMESTAMP + INTERVAL '10 hours'),

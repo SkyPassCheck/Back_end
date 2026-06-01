@@ -141,6 +141,8 @@ function drawSvgLogo(doc, svgPath, x, y, width, color) {
 
 function toClientBoardingPassPayload(payload) {
   return {
+    boardingPassId: payload.boardingPassId,
+    qrCodeToken: payload.qrCodeToken,
     issuedAt: payload.issuedAt,
     passenger: {
       firstName: payload.checkIn.firstName,
