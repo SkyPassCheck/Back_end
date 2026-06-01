@@ -6,45 +6,67 @@ const router = express.Router();
 
 const multer     = require("multer");
 const fs         = require("fs");
+const path       = require("path");
 const { execFile } = require("child_process");
 
+// MRZ reader runs with the project venv's Python if present, else system "python".
+const MRZ_VENV_PYTHON = process.platform === "win32"
+    ? path.join(__dirname, "..", ".venv", "Scripts", "python.exe")
+    : path.join(__dirname, "..", ".venv", "bin", "python");
+const PYTHON_CMD = fs.existsSync(MRZ_VENV_PYTHON) ? MRZ_VENV_PYTHON : "python";
+const MRZ_SCRIPT = path.join(__dirname, "..", "mrz_reader.py");
+
+// Temp dir for uploaded passport scans (created if missing; file removed after OCR).
+const TMP_DIR = path.join(__dirname, "..", "tmp");
+fs.mkdirSync(TMP_DIR, { recursive: true });
+
 const upload = multer({
-    dest: "tmp/",
+    dest: TMP_DIR,
     limits: { fileSize: 10 * 1024 * 1024 },
     fileFilter: (req, file, cb) => {
         const allowed = ["image/jpeg", "image/png", "image/jpg"];
         if (allowed.includes(file.mimetype)) {
             cb(null, true);
         } else {
-            cb(new Error("Only JPEG and PNG images are allowed"));
+            const e = new Error("Only JPEG and PNG images are allowed");
+            e.status = 400;
+            cb(e);
         }
     },
 });
 
-router.get("/booking/lookup", async (req, res, next) => {
-	try {
-		const { reference, lastName } = req.query;
+// Levenshtein edit distance for short strings (passport names).
+function levenshtein(a, b) {
+    const m = a.length;
+    const n = b.length;
+    if (m === 0) return n;
+    if (n === 0) return m;
+    let prev = Array.from({ length: n + 1 }, (_, i) => i);
+    for (let i = 1; i <= m; i++) {
+        const curr = [i];
+        for (let j = 1; j <= n; j++) {
+            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+            curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+        }
+        prev = curr;
+    }
+    return prev[n];
+}
 
-		if (!reference || !lastName) {
-			return res
-				.status(400)
-				.json({ message: "reference and lastName are required" });
-		}
-
-		const result = await db.query(
-			'SELECT b.id, b."bookingReference", b."flightId", b."primaryLastName", b."checkInStatus",\n        f."flightNumber", f."originAirportCode", f."destinationAirportCode",\n        f."departureTime", f."arrivalTime"\n       FROM BOOKING b\n       JOIN FLIGHT f ON f.id = b."flightId"\n       WHERE b."bookingReference" = $1 AND LOWER(b."primaryLastName") = LOWER($2)',
-			[reference, lastName]
-		);
-
-		if (result.rows.length === 0) {
-			return res.status(404).json({ message: "Booking not found" });
-		}
-
-		return res.status(200).json(result.rows[0]);
-	} catch (err) {
-		return next(err);
-	}
-});
+// The booking's last name is the canonical, verified spelling. When the scanned
+// surname is a near-match, trust the booking's spelling — this corrects common
+// OCR glyph confusions (e.g. M<->H) on the only name field we can validate. A
+// genuinely different name (wrong passport) is left untouched so it still fails
+// the identity check.
+function snapLastNameToBooking(ocrLast, bookingLast) {
+    const a = (ocrLast || "").trim();
+    const b = (bookingLast || "").trim();
+    if (!a || !b) return a;
+    if (a.toUpperCase() === b.toUpperCase()) return b;
+    const dist = levenshtein(a.toUpperCase(), b.toUpperCase());
+    const threshold = Math.max(1, Math.floor(b.length / 3));
+    return dist <= threshold ? b : a;
+}
 
 router.post("/checkin/start", async (req, res, next) => {
 	try {
@@ -64,10 +86,6 @@ router.post("/checkin/start", async (req, res, next) => {
 			return res.status(404).json({ message: "Booking not found" });
 		}
 
-		if (booking.checkInStatus === "COMPLETED") {
-			return res.status(409).json({ message: "Check-in already completed" });
-		}
-
 		const departureTime = new Date(booking.departureTime).getTime();
 		if (Number.isNaN(departureTime)) {
 			return res.status(500).json({ message: "Invalid departure time" });
@@ -85,6 +103,12 @@ router.post("/checkin/start", async (req, res, next) => {
 			return res.status(409).json({ message: "Flight already departed" });
 		}
 
+		// A finished check-in cannot be restarted.
+		if (booking.checkInStatus === "COMPLETED") {
+			return res.status(409).json({ message: "Check-in already completed" });
+		}
+
+		// Resume an in-progress check-in instead of creating a duplicate.
 		const existingCheckin = await db.query(
 			'SELECT id FROM CHECKIN WHERE "bookingId" = $1',
 			[bookingId]
@@ -172,13 +196,14 @@ router.post("/checkin/:id/passport/ocr",
                 return res.status(400).json({ message: "Passport image is required" });
             }
             const checkInResult = await db.query(
-                "SELECT id FROM CHECKIN WHERE id = $1", [checkInId]
+                'SELECT c.id, b."primaryLastName"\n                 FROM CHECKIN c JOIN BOOKING b ON b.id = c."bookingId"\n                 WHERE c.id = $1',
+                [checkInId]
             );
             if (checkInResult.rows.length === 0) {
                 return res.status(404).json({ message: "Check-in not found" });
             }
             const parsed = await new Promise((resolve, reject) => {
-                execFile("python", ["mrz_reader.py", filePath], (err, stdout, stderr) => {
+                execFile(PYTHON_CMD, [MRZ_SCRIPT, filePath], (err, stdout, stderr) => {
                     if (err) return reject(err);
                     try {
                         resolve(JSON.parse(stdout));
@@ -194,6 +219,10 @@ router.post("/checkin/:id/passport/ocr",
                     extracted: null,
                 });
             }
+            // Correct OCR glyph errors on the surname against the booking's value.
+            parsed.lastName = snapLastNameToBooking(
+                parsed.lastName, checkInResult.rows[0].primaryLastName
+            );
             await db.query(
                 `UPDATE CHECKIN
                  SET "firstName"          = $1,
@@ -400,6 +429,7 @@ router.post("/checkin/:id/seat", async (req, res, next) => {
 });
 
 router.post("/checkin/:id/baggage", async (req, res, next) => {
+	let client;
 	try {
 		const checkInId = req.params.id;
 		const { items } = req.body;
@@ -416,31 +446,34 @@ router.post("/checkin/:id/baggage", async (req, res, next) => {
 			return res.status(404).json({ message: "Check-in not found" });
 		}
 
-		await db.query("BEGIN");
-		await db.query('DELETE FROM BAGGAGE WHERE "checkInId" = $1', [checkInId]);
+		client = await db.connect();
+		await client.query("BEGIN");
+		await client.query('DELETE FROM BAGGAGE WHERE "checkInId" = $1', [checkInId]);
 
 		for (const item of items) {
 			if (!item || !item.type || !Number.isInteger(item.quantity)) {
-				await db.query("ROLLBACK");
+				await client.query("ROLLBACK");
 				return res.status(400).json({ message: "Invalid baggage item" });
 			}
 
 			if (item.quantity <= 0) {
-				await db.query("ROLLBACK");
+				await client.query("ROLLBACK");
 				return res.status(400).json({ message: "Invalid baggage quantity" });
 			}
 
-			await db.query(
+			await client.query(
 				'INSERT INTO BAGGAGE (id, "checkInId", type, quantity) VALUES ($1, $2, $3, $4)',
 				[uuidv4(), checkInId, item.type, item.quantity]
 			);
 		}
 
-		await db.query("COMMIT");
+		await client.query("COMMIT");
 		return res.status(200).json({ checkInId, items });
 	} catch (err) {
-		await db.query("ROLLBACK");
+		if (client) await client.query("ROLLBACK");
 		return next(err);
+	} finally {
+		if (client) client.release();
 	}
 });
 

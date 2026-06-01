@@ -1,0 +1,7 @@
+ImageIO==2.37.3
+numpy==2.4.6
+PassportEye==2.2.2
+pillow==12.2.0
+pytesseract==0.3.13
+scikit-image==0.26.0
+scipy==1.17.1

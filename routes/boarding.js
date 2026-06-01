@@ -1,4 +1,4 @@
-﻿const express = require("express");
+const express = require("express");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
@@ -147,6 +147,7 @@ function toClientBoardingPassPayload(payload) {
     passenger: {
       firstName: payload.checkIn.firstName,
       lastName: payload.checkIn.lastName,
+      passportNumber: payload.checkIn.passportNumber,
       isIdentityVerified: payload.checkIn.isIdentityVerified,
     },
     booking: {
@@ -228,6 +229,30 @@ router.post("/boarding-pass/generate", async (req, res, next) => {
   }
 });
 
+router.get("/bookings/:bookingId/boarding-pass", async (req, res, next) => {
+  try {
+    const result = await db.query(
+      `SELECT bp.id
+       FROM BOARDING_PASS bp
+       JOIN CHECKIN c ON c.id = bp."checkInId"
+       WHERE c."bookingId" = $1
+       ORDER BY bp."issuedAt" DESC
+       LIMIT 1`,
+      [req.params.bookingId]
+    );
+
+    const row = result.rows[0];
+    if (!row) {
+      return res.status(404).json({ message: "Boarding pass not found" });
+    }
+
+    const payload = await buildBoardingPassPayload(row.id);
+    return res.status(200).json(toClientBoardingPassPayload(payload));
+  } catch (err) {
+    return next(err);
+  }
+});
+
 router.get("/boarding-pass/:id", async (req, res, next) => {
   try {
     const payload = await buildBoardingPassPayload(req.params.id);
@@ -248,13 +273,10 @@ router.get("/boarding-pass/:id/pdf", async (req, res, next) => {
       return res.status(404).json({ message: "Boarding pass not found" });
     }
 
-    const qrData = JSON.stringify({
-      boardingPassId: payload.boardingPassId,
-      token: payload.qrCodeToken,
-      checkInId: payload.checkIn.checkInId,
-      bookingReference: payload.booking.bookingReference,
-      flightNumber: payload.flight.flightNumber,
-    });
+    const passengerName = `${payload.checkIn.firstName || ""} ${payload.checkIn.lastName || ""}`.trim() || "N/A";
+    // Encode the unique boarding-pass token only — the same payload the in-app QR
+    // renders — so a scanner reads identical data from the PDF and the app.
+    const qrData = payload.qrCodeToken;
 
     const qrCodeDataUrl = await QRCode.toDataURL(qrData, {
       errorCorrectionLevel: "M",
@@ -283,7 +305,6 @@ router.get("/boarding-pass/:id/pdf", async (req, res, next) => {
     const border = "#D8DEE6";
     const panel = "#F7FAFC";
 
-    const passengerName = `${payload.checkIn.firstName || ""} ${payload.checkIn.lastName || ""}`.trim() || "N/A";
     const routeCode = `${payload.flight.originAirportCode}  ->  ${payload.flight.destinationAirportCode}`;
     const departure = new Date(payload.flight.departureTime);
     const arrival = new Date(payload.flight.arrivalTime);
@@ -383,6 +404,12 @@ router.get("/boarding-pass/:id/pdf", async (req, res, next) => {
 
     drawRow(row1, gridTop);
     drawRow(row2, gridTop + 56);
+    doc.fillColor(muted).font("Helvetica").fontSize(10).text(
+      `Passport: ${payload.checkIn.passportNumber || "N/A"}`,
+      x + 20,
+      gridTop + 116,
+      { width: contentWidth - 40 }
+    );
 
     const footerY = ticketY + ticketH + 14;
     doc.roundedRect(x, footerY, contentWidth, 100, 10).fillAndStroke(panel, border);

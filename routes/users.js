@@ -44,6 +44,11 @@ router.get("/users/:id/trips", async (req, res) => {
   const userId = req.params.id;
   const filter = req.query.filter === "past" ? "past" : "upcoming";
 
+  // A user may only list their own trips.
+  if (req.userId !== userId) {
+    return res.status(403).json({ error: "Action non autorisée" });
+  }
+
   const { rows: userRows } = await pool.query(
     `SELECT id FROM "USER" WHERE id = $1`,
     [userId]
@@ -85,6 +90,8 @@ router.get("/users/:id/trips", async (req, res) => {
         booking: {
           id:               row.bookingId,
           bookingReference: row.bookingReference,
+          userId,
+          flightId:         row.flightId,
           checkInStatus:    row.checkInStatus,
           retrievedAt:      row.retrievedAt,
           primaryLastName:  row.primaryLastName,

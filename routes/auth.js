@@ -4,9 +4,14 @@ const router         = express.Router();
 const db             = require("../src/config/db");
 const bcrypt         = require("bcryptjs");
 const { v4: uuidv4 } = require("uuid");
+const { OAuth2Client } = require("google-auth-library");
+const authMiddleware = require("../src/middlewares/auth.middleware");
 
-const ACCESS_SECRET  = process.env.ACCESS_SECRET;
-const REFRESH_SECRET = process.env.REFRESH_SECRET;
+const ACCESS_SECRET    = process.env.ACCESS_SECRET;
+const REFRESH_SECRET   = process.env.REFRESH_SECRET;
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
+
+const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
 function generateTokens(userId) {
     const accessToken = jwt.sign(
@@ -16,6 +21,20 @@ function generateTokens(userId) {
         { id: userId }, REFRESH_SECRET, { expiresIn: "30d" }
     );
     return { accessToken, refreshToken };
+}
+
+// Single, consistent shape for every authentication response.
+function buildAuthResponse(user, tokens) {
+    return {
+        id          : user.id,
+        name        : user.firstName,
+        email       : user.email,
+        phoneNumber : user.phoneNumber ?? null,
+        profileImage: user.profileImage ?? null,
+        createdAt   : user.createdAt ?? null,
+        accessToken : tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+    };
 }
 
 // ── Register ──────────────────────────────────────────────────────────────────
@@ -43,18 +62,11 @@ router.post("/register", async (req, res) => {
         [id, name, email, phoneNumber || null, passwordHash, profileImage]
     );
 
-    // ← generateTokens ICI, après l'insertion
-    const { accessToken, refreshToken } = generateTokens(id);
-
-    res.status(201).json({
-        id,
-        name,
-        email,
-        phoneNumber: phoneNumber || null,
-        profileImage,
-        accessToken,
-        refreshToken
-    });
+    const tokens = generateTokens(id);
+    res.status(201).json(buildAuthResponse(
+        { id, firstName: name, email, phoneNumber: phoneNumber || null, profileImage, createdAt: null },
+        tokens
+    ));
 });
 
 // ── Login ─────────────────────────────────────────────────────────────────────
@@ -79,18 +91,8 @@ router.post("/login", async (req, res) => {
         return res.status(401).json({ message: "Email ou mot de passe incorrect" });
     }
 
-    // ← generateTokens ICI, après vérification
-    const { accessToken, refreshToken } = generateTokens(user.id);
-
-    res.status(200).json({
-        id          : user.id,
-        name        : user.firstName,
-        email       : user.email,
-        profileImage: user.profileImage,
-        createdAt   : user.createdAt,
-        accessToken,
-        refreshToken
-    });
+    const tokens = generateTokens(user.id);
+    res.status(200).json(buildAuthResponse(user, tokens));
 });
 
 // ── Refresh ───────────────────────────────────────────────────────────────────
@@ -111,49 +113,74 @@ router.post("/refresh", (req, res) => {
 });
 
 // ── Google Auth ───────────────────────────────────────────────────────────────
-router.post("/auth/google", async (req, res) => {
-    const { googleId, email, name, photoUrl } = req.body;
+// The app sends the Google-issued ID token; we verify it with Google instead of
+// trusting a client-supplied id/email (which previously allowed impersonation).
+router.post("/auth/google", async (req, res, next) => {
+    const { idToken } = req.body;
+
+    if (!idToken) {
+        return res.status(400).json({ message: "Google ID token manquant" });
+    }
+
+    let payload;
+    try {
+        const ticket = await googleClient.verifyIdToken({
+            idToken,
+            audience: GOOGLE_CLIENT_ID,
+        });
+        payload = ticket.getPayload();
+    } catch (e) {
+        return res.status(401).json({ message: "Token Google invalide" });
+    }
+
+    const googleId = payload.sub;
+    const email    = payload.email;
+    const name     = payload.name || (email ? email.split("@")[0] : "User");
+    const photoUrl = payload.picture || null;
 
     if (!googleId || !email) {
         return res.status(400).json({ message: "Données Google manquantes" });
     }
 
-    const result = await db.query(
-        `SELECT * FROM "USER" WHERE email = $1`, [email]
-    );
-    let user = result.rows[0];
-
-    if (!user) {
-        const id           = uuidv4();
-        const profileImage = photoUrl ||
-            `https://ui-avatars.com/api/?background=random&name=${encodeURIComponent(name)}&size=200`;
-
-        await db.query(
-            `INSERT INTO "USER" (id, "firstName", email, "googleAccountId", "profileImage")
-             VALUES ($1, $2, $3, $4, $5)`,
-            [id, name, email, googleId, profileImage]
+    try {
+        const result = await db.query(
+            `SELECT * FROM "USER" WHERE email = $1`, [email]
         );
-        user = { id, firstName: name, email, googleAccountId: googleId, profileImage: profileImage };
+        let user = result.rows[0];
+
+        if (!user) {
+            const id           = uuidv4();
+            const profileImage = photoUrl ||
+                `https://ui-avatars.com/api/?background=random&name=${encodeURIComponent(name)}&size=200`;
+
+            await db.query(
+                `INSERT INTO "USER" (id, "firstName", email, "googleAccountId", "profileImage")
+                 VALUES ($1, $2, $3, $4, $5)`,
+                [id, name, email, googleId, profileImage]
+            );
+            user = {
+                id, firstName: name, email,
+                phoneNumber: null, googleAccountId: googleId,
+                profileImage, createdAt: null,
+            };
+        }
+
+        const tokens = generateTokens(user.id);
+        res.status(200).json(buildAuthResponse(user, tokens));
+    } catch (err) {
+        next(err);
     }
-
-    // ← generateTokens ICI, après récupération/création user
-    const { accessToken, refreshToken } = generateTokens(user.id);
-
-    res.status(200).json({
-        id          : user.id,
-        name        : user.firstName,
-        email       : user.email,
-        profileImage: user.profileImage,
-        createdAt   : user.createdAt,
-        accessToken,
-        refreshToken
-    });
 });
 
 // ── Update Profile ────────────────────────────────────────────────────────────
-router.patch("/users/:id", async (req, res) => {
+// Protected: a user may only update their own account.
+router.patch("/users/:id", authMiddleware, async (req, res) => {
     const { name, password, profileImage } = req.body;
     const { id } = req.params;
+
+    if (req.userId !== id) {
+        return res.status(403).json({ message: "Action non autorisée" });
+    }
 
     const result = await db.query(
         `SELECT * FROM "USER" WHERE id = $1`, [id]
@@ -198,6 +225,7 @@ router.patch("/users/:id", async (req, res) => {
            id          : u.id,
            name        : u.firstName,
            email       : u.email,
+           phoneNumber : u.phoneNumber ?? null,
            profileImage: u.profileImage,
            createdAt   : u.createdAt
     });
