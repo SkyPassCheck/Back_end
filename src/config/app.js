@@ -1,6 +1,7 @@
 const express = require('express')
 const cors    = require('cors')
 const dotenv  = require('dotenv')
+const path    = require('path')
 
 dotenv.config()
 
@@ -11,10 +12,7 @@ const app = express()
 app.use(cors())
 app.use(express.json())
 
-// Routes
+// Serve uploaded profile images (Back_end/uploads -> /uploads/<file>)
+app.use('/uploads', express.static(path.join(__dirname, '../../uploads')))
 
-
-// Middleware erreurs
-app.use(require('../middlewares/error.middleware'))
-
-module.exports = app 
+module.exports = app

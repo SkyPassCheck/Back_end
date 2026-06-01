@@ -16,6 +16,9 @@ app.use("/api", bookingsRouter);
 app.use("/api", usersRouter);
 app.use("/api", healthRouter);
 
+// Error handler — registered after the routes so it catches their errors
+app.use(require("./src/middlewares/error.middleware"));
+
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });
